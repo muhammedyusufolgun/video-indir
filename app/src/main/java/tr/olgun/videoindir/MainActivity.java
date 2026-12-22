@@ -31,6 +31,14 @@ import java.security.MessageDigest;
 
 public class MainActivity extends Activity {
     private final int BLUE=0xff0284c7, BG=0xfff8fafc, INK=0xff172b40, MUTED=0xff64748b, LINE=0xffdce3eb;
+    private static final String[][] CC0_VIDEOS={
+        {"Gökkuşağı ve şelale","1080p · 6 sn","https://upload.wikimedia.org/wikipedia/commons/a/a7/V8.webm","https://commons.wikimedia.org/wiki/File:V8.webm"},
+        {"Mma Legage Şelalesi","360p · 55 sn","https://upload.wikimedia.org/wikipedia/commons/f/f5/Mma_Legage_Waterfall_video.webm","https://commons.wikimedia.org/wiki/File:Mma_Legage_Waterfall_video.webm"},
+        {"Doğadaki kuşlar","1080p · 28 sn","https://upload.wikimedia.org/wikipedia/commons/4/4b/Image_of_birds_chirping_in_a_farm.webm","https://commons.wikimedia.org/wiki/File:Image_of_birds_chirping_in_a_farm.webm"},
+        {"Alaycı kuş yavrusunu besliyor","1080p · 10 sn","https://upload.wikimedia.org/wikipedia/commons/9/9e/NOMO_feeding.webm","https://commons.wikimedia.org/wiki/File:NOMO_feeding.webm"},
+        {"CC0 kısa örnek video","1080p · 5 sn","https://upload.wikimedia.org/wikipedia/commons/5/5a/CC0_-_Public_Domain_Dedication_video_bumper.webm","https://commons.wikimedia.org/wiki/File:CC0_-_Public_Domain_Dedication_video_bumper.webm"}
+    };
+    private static final String WIKIMEDIA_AGENT="VideoIndir/1.3 (https://github.com/muhammedyusufolgun/video-indir)";
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private static final String[] LABELS={"1080p","720p","480p"};
     private static final String[] RES={"1080","720","480"};
@@ -152,25 +160,40 @@ public class MainActivity extends Activity {
         detail.setVisibility(View.GONE);
         add(p,detail,6);
         download.setOnClickListener(v->start());
+        LinearLayout sources=panel(root);
+        sources.addView(txt("Telif kısıtı olmayan örnekler",16,INK,true));
+        add(sources,txt("Wikimedia Commons · CC0 1.0 · Seç ve indir",12,MUTED,false),5);
+        for(String[] item:CC0_VIDEOS){
+            LinearLayout sourceRow=new LinearLayout(this);
+            sourceRow.setGravity(Gravity.CENTER_VERTICAL);
+            LinearLayout info=vertical();
+            info.addView(txt(item[0],14,INK,true));
+            info.addView(txt(item[1]+" · CC0",11,MUTED,false));
+            sourceRow.addView(info,new LinearLayout.LayoutParams(0,-2,1));
+            Button license=button("Lisans",false);
+            license.setTextSize(11);license.setMinWidth(0);license.setMinimumWidth(0);
+            license.setPadding(dp(6),0,dp(6),0);
+            sourceRow.addView(license,new LinearLayout.LayoutParams(dp(58),dp(46)));
+            license.setOnClickListener(v->{try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(item[3])));}catch(Exception ex){Toast.makeText(this,"Lisans sayfası açılamadı.",Toast.LENGTH_SHORT).show();}});
+            Button select=button("Seç",true);
+            select.setTextSize(12);select.setMinWidth(0);select.setMinimumWidth(0);select.setPadding(dp(5),0,dp(5),0);
+            sourceRow.addView(select,new LinearLayout.LayoutParams(dp(54),dp(46)));
+            select.setOnClickListener(v->{if(busy){Toast.makeText(this,"Mevcut indirme tamamlanana kadar bekleyin.",Toast.LENGTH_SHORT).show();return;}input.setText(item[2]);input.setError(null);input.setSelection(0);sc.smoothScrollTo(0,0);});
+            add(sources,sourceRow,7);
+            View divider=new View(this);divider.setBackgroundColor(LINE);sources.addView(divider,new LinearLayout.LayoutParams(-1,dp(1)));
+        }
+        add(sources,txt("Yalnızca izinli videoları indirin. Liste dışındaki bağlantıların hak ve güvenlik durumu değişebilir.",11,MUTED,false),8);
+        Space space=new Space(this);root.addView(space,new LinearLayout.LayoutParams(-1,0,1));
+        TextView signature=txt("Muhammed Yusuf OLGUN",12,0xffb0b7c0,false);
+        signature.setGravity(Gravity.CENTER);
+        add(root,signature,18);
         acceptShare(getIntent());
     }
     @Override protected void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);acceptShare(i);}
     private void acceptShare(Intent i){if(i!=null&&Intent.ACTION_SEND.equals(i.getAction())&&i.getStringExtra(Intent.EXTRA_TEXT)!=null)input.setText(i.getStringExtra(Intent.EXTRA_TEXT));}
-    private String normalize(String text){
-        try{
-            String value=text.trim();
-            if(value.length()>8192)return null;
-            URI u=new URI(value);
-            String scheme=u.getScheme();
-            if(scheme==null||(!scheme.equalsIgnoreCase("https")&&!scheme.equalsIgnoreCase("http"))
-                ||u.getHost()==null||u.getHost().isEmpty()||u.getUserInfo()!=null)return null;
-            if(u.getPort()!=-1&&(u.getPort()<1||u.getPort()>65535))return null;
-            return u.toASCIIString();
-        }catch(Exception e){return null;}
-    }
     private void start(){
-        if(busy)return;String url=normalize(input.getText().toString());
-        if(url==null){input.setError("Geçerli bir HTTP veya HTTPS video bağlantısı girin.");return;}
+        if(busy)return;String url=PublicVideoUrl.normalize(input.getText().toString());
+        if(url==null){input.setError("Geçerli bir herkese açık HTTPS video bağlantısı girin.");return;}
         String res=RES[quality.getSelectedItemPosition()];busy=true;download.setEnabled(false);quality.setEnabled(false);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         percent.setText("0%");status.setText("Hazırlanıyor");detail.setText("");detail.setVisibility(View.GONE);
@@ -179,11 +202,13 @@ public class MainActivity extends Activity {
     private void runDownload(String url,String res){
         File folder=new File(getCacheDir(),"video-"+UUID.randomUUID());String id=UUID.randomUUID().toString();
         try{
+            PublicVideoUrl.verifyPublicHost(url);
             if(!folder.mkdirs())throw new IOException("Geçici klasör oluşturulamadı.");
             installEngine();
             YoutubeDL.getInstance().init(getApplicationContext());FFmpeg.getInstance().init(getApplicationContext());
             YoutubeDLRequest req=new YoutubeDLRequest(url);
-            req.addOption("--ignore-config");req.addOption("--no-playlist");req.addOption("--playlist-end","1");req.addOption("--newline");req.addOption("--no-colors");
+            req.addOption("--ignore-config");req.addOption("--no-plugin-dirs");req.addOption("--no-remote-components");req.addOption("--no-playlist");req.addOption("--playlist-end","1");req.addOption("--newline");req.addOption("--no-colors");
+            if("upload.wikimedia.org".equalsIgnoreCase(new URI(url).getHost())) req.addOption("--user-agent",WIKIMEDIA_AGENT);
             req.addOption("--socket-timeout","30");req.addOption("--retries","3");req.addOption("--extractor-retries","3");req.addOption("--fragment-retries","3");req.addOption("--windows-filenames");req.addOption("--trim-filenames","120");
             req.addOption("-f","bv*+ba/b");req.addOption("-S", "res:"+res+",vcodec:h264,acodec:aac");
             req.addOption("--merge-output-format","mp4");req.addOption("--recode-video","mp4");
@@ -196,7 +221,7 @@ public class MainActivity extends Activity {
                 });return Unit.INSTANCE;
             });
             File[] files=folder.listFiles((dir,name)->name.toLowerCase(Locale.ROOT).endsWith(".mp4"));if(files==null||files.length==0||files[0].length()==0)throw new IOException("MP4 dosyası oluşturulamadı.");
-            File f=files[0];store(f);
+            File f=files[0];if(!PublicVideoUrl.hasMp4Header(f))throw new IOException("Video dosyasının MP4 başlığı geçersiz; kayıt yapılmadı.");store(f);
             runOnUiThread(()->{percent.setText("100%");status.setText("Tamamlandı");detail.setVisibility(View.GONE);});
         }catch(Exception e){runOnUiThread(()->{percent.setText("0%");status.setText("Hata");detail.setVisibility(View.VISIBLE);detail.setText(userError(e));});}
         finally{File[] contents=folder.listFiles();if(contents!=null)for(File f:contents)f.delete();folder.delete();runOnUiThread(()->{busy=false;download.setEnabled(true);quality.setEnabled(true);getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);});}

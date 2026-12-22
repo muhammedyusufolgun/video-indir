@@ -36,6 +36,14 @@ jobs:
         continue-on-error: true
         run: |
           timeout 75s python3 app/src/main/assets/yt-dlp --simulate --no-playlist --playlist-end 1 --socket-timeout 15 --retries 1 --extractor-retries 1 -f "bv*+ba/b" -S "res:720,vcodec:h264,acodec:aac" --print "Extracted %(extractor)s; format %(format_id)s; resolution %(resolution)s" "https://www.gzt.com/gundem/avcilarda-uc-otomobilin-karistigi-kaza-kamerada-iki-yarali-4291420"
+      - name: Test URL and file safety checks
+        run: |
+          mkdir -p /tmp/video-checks
+          javac -d /tmp/video-checks app/src/main/java/tr/olgun/videoindir/PublicVideoUrl.java ci/PublicVideoUrlTest.java
+          java -cp /tmp/video-checks tr.olgun.videoindir.PublicVideoUrlTest
+      - name: Check CC0 video sources
+        continue-on-error: true
+        run: python3 ci/test_sources.py app/src/main/assets/yt-dlp
       - name: Build
         run: gradle :app:assembleDebug --stacktrace
       - name: Verify and name APK
@@ -54,4 +62,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "v1.2.1-${GITHUB_RUN_NUMBER}" dist/Video-Indir.apk --title "Video İndir v1.2.1 (test)" --notes "ARM64 debug APK; gerçek cihaz ve YouTube indirme testi gerektirir."
+          gh release create "v1.3-${GITHUB_RUN_NUMBER}" dist/Video-Indir.apk --title "Video İndir v1.3 (test)" --notes "ARM64 debug APK; gerçek cihaz ve YouTube indirme testi gerektirir."
