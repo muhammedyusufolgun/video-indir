@@ -32,6 +32,10 @@ jobs:
           echo "64dc23fcd1838b1c085d20b4e60c63add7d8847f93348f58f28dc91ddf9a07cf  app/src/main/assets/yt-dlp" | sha256sum -c -
           python3 app/src/main/assets/yt-dlp --version
           python3 ci/test_engine.py app/src/main/assets/yt-dlp
+      - name: Verify GZT video extraction (network-dependent)
+        continue-on-error: true
+        run: |
+          timeout 75s python3 app/src/main/assets/yt-dlp --simulate --no-playlist --playlist-end 1 --socket-timeout 15 --retries 1 --extractor-retries 1 -f "bv*+ba/b" -S "res:720,vcodec:h264,acodec:aac" --print "Extracted %(extractor)s; format %(format_id)s; resolution %(resolution)s" "https://www.gzt.com/gundem/avcilarda-uc-otomobilin-karistigi-kaza-kamerada-iki-yarali-4291420"
       - name: Build
         run: gradle :app:assembleDebug --stacktrace
       - name: Verify and name APK
@@ -50,4 +54,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "v1.2-${GITHUB_RUN_NUMBER}" dist/Video-Indir.apk --title "Video İndir v1.2 (test)" --notes "ARM64 debug APK; gerçek cihaz ve YouTube indirme testi gerektirir."
+          gh release create "v1.2.1-${GITHUB_RUN_NUMBER}" dist/Video-Indir.apk --title "Video İndir v1.2.1 (test)" --notes "ARM64 debug APK; gerçek cihaz ve YouTube indirme testi gerektirir."

@@ -202,7 +202,7 @@ public class MainActivity extends Activity {
         finally{File[] contents=folder.listFiles();if(contents!=null)for(File f:contents)f.delete();folder.delete();runOnUiThread(()->{busy=false;download.setEnabled(true);quality.setEnabled(true);getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);});}
     }
     private Uri store(File f)throws IOException{
-        ContentValues values=new ContentValues();values.put(MediaStore.Downloads.DISPLAY_NAME,f.getName());values.put(MediaStore.Downloads.MIME_TYPE,"video/mp4");values.put(MediaStore.Downloads.RELATIVE_PATH,Environment.DIRECTORY_DOWNLOADS+"/OlgunVideo");values.put(MediaStore.Downloads.IS_PENDING,1);
+        ContentValues values=new ContentValues();values.put(MediaStore.Downloads.DISPLAY_NAME,f.getName());values.put(MediaStore.Downloads.MIME_TYPE,"video/mp4");values.put(MediaStore.Downloads.RELATIVE_PATH,Environment.DIRECTORY_DOWNLOADS+"/Video-İndir");values.put(MediaStore.Downloads.IS_PENDING,1);
         Uri uri=getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI,values);if(uri==null)throw new IOException("Depolama kaydı oluşturulamadı.");
         try{try(InputStream is=new FileInputStream(f);OutputStream out=getContentResolver().openOutputStream(uri)){if(out==null)throw new IOException("Kayıt açılamadı");byte[] buf=new byte[65536];int n;while((n=is.read(buf))!=-1)out.write(buf,0,n);}values.clear();values.put(MediaStore.Downloads.IS_PENDING,0);if(getContentResolver().update(uri,values,null,null)==0)throw new IOException("Kayıt tamamlanamadı");return uri;}
         catch(IOException|RuntimeException e){getContentResolver().delete(uri,null,null);throw e;}
