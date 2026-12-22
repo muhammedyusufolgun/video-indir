@@ -25,6 +25,9 @@ import java.util.*;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ExecutorService;
 import java.net.URI;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
+import java.security.MessageDigest;
 
 public class MainActivity extends Activity {
     private final int BLUE=0xff0284c7, BG=0xfff8fafc, INK=0xff172b40, MUTED=0xff64748b, LINE=0xffdce3eb;
@@ -34,6 +37,48 @@ public class MainActivity extends Activity {
     private EditText input; private Spinner quality; private Button download;
     private TextView status,percent,detail;
     private boolean busy=false;
+    private static final String ENGINE_SHA="64dc23fcd1838b1c085d20b4e60c63add7d8847f93348f58f28dc91ddf9a07cf";
+    // The packaged, verified engine replaces the old cached copy before library initialization.
+    private String sha256(File file)throws Exception{
+        MessageDigest digest=MessageDigest.getInstance("SHA-256");
+        try(InputStream in=new FileInputStream(file)){
+            byte[] buffer=new byte[65536];int n;
+            while((n=in.read(buffer))!=-1)digest.update(buffer,0,n);
+        }
+        StringBuilder hex=new StringBuilder();
+        for(byte b:digest.digest())hex.append(String.format(Locale.ROOT,"%02x",b&255));
+        return hex.toString();
+    }
+    private void installEngine()throws Exception{
+        File dir=new File(getNoBackupFilesDir(),"youtubedl-android/yt-dlp");
+        if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException("İndirme motoru klasörü oluşturulamadı.");
+        File engine=new File(dir,"yt-dlp");
+        if(engine.isFile()&&ENGINE_SHA.equals(sha256(engine)))return;
+        File temp=File.createTempFile("engine-",".tmp",dir);
+        try{
+            try(InputStream in=getAssets().open("yt-dlp");OutputStream out=new FileOutputStream(temp)){
+                byte[] buffer=new byte[65536];int n;
+                while((n=in.read(buffer))!=-1)out.write(buffer,0,n);
+            }
+            if(!ENGINE_SHA.equals(sha256(temp)))throw new IOException("İndirme motoru bütünlük kontrolü başarısız.");
+            Files.move(temp.toPath(),engine.toPath(),StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);
+        }finally{temp.delete();}
+    }
+    private String userError(Exception e){
+        String message=e.getMessage();
+        if(message==null||message.trim().isEmpty())return "İşlem tamamlanamadı: "+e.getClass().getSimpleName();
+        String lower=message.toLowerCase(Locale.ROOT);
+        if(lower.contains("i/o operation on closed file"))return "Video kaynağı okunamadı (I/O). Bağlantıyı tekrar deneyin.";
+        if(lower.contains("http error 403")||lower.contains("forbidden"))return "Sunucu video erişimini reddetti (403).";
+        if(lower.contains("http error 404"))return "Video bağlantısı bulunamadı (404).";
+        if(lower.contains("unsupported url")||lower.contains("no video found")||lower.contains("no video could be found"))return "Bu sayfada indirilebilir video akışı bulunamadı. Videonun doğrudan bağlantısını deneyin.";
+        if(lower.contains("no video formats")||lower.contains("requested format is not available"))return "Bu videoda kullanılabilir görüntü biçimi bulunamadı.";
+        if(lower.contains("timed out")||lower.contains("timeout"))return "Bağlantı zaman aşımına uğradı. Tekrar deneyin.";
+        if(lower.contains("drm"))return "Video korumalı veya erişime kapalı.";
+        String actual=message.trim();
+        for(String line:message.split("\\r?\\n"))if(line.trim().startsWith("ERROR:"))actual=line.trim();
+        return actual.substring(0,Math.min(500,actual.length()));
+    }
     private int dp(float n){return (int)(n*getResources().getDisplayMetrics().density+.5f);}
     private GradientDrawable bg(int fill,int border){GradientDrawable d=new GradientDrawable();d.setColor(fill);d.setCornerRadius(dp(6));if(border!=0)d.setStroke(dp(1),border);return d;}
     private TextView txt(String s,int size,int color,boolean bold){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(color);if(bold)t.setTypeface(Typeface.DEFAULT,Typeface.BOLD);return t;}
@@ -135,10 +180,11 @@ public class MainActivity extends Activity {
         File folder=new File(getCacheDir(),"video-"+UUID.randomUUID());String id=UUID.randomUUID().toString();
         try{
             if(!folder.mkdirs())throw new IOException("Geçici klasör oluşturulamadı.");
+            installEngine();
             YoutubeDL.getInstance().init(getApplicationContext());FFmpeg.getInstance().init(getApplicationContext());
             YoutubeDLRequest req=new YoutubeDLRequest(url);
             req.addOption("--ignore-config");req.addOption("--no-playlist");req.addOption("--playlist-end","1");req.addOption("--newline");req.addOption("--no-colors");
-            req.addOption("--socket-timeout","25");req.addOption("--retries","3");req.addOption("--windows-filenames");req.addOption("--trim-filenames","120");
+            req.addOption("--socket-timeout","30");req.addOption("--retries","3");req.addOption("--extractor-retries","3");req.addOption("--fragment-retries","3");req.addOption("--windows-filenames");req.addOption("--trim-filenames","120");
             req.addOption("-f","bv*+ba/b");req.addOption("-S", "res:"+res+",vcodec:h264,acodec:aac");
             req.addOption("--merge-output-format","mp4");req.addOption("--recode-video","mp4");
             req.addOption("-o",new File(folder,"%(title)s [%(id)s].%(ext)s").getAbsolutePath());
@@ -152,7 +198,7 @@ public class MainActivity extends Activity {
             File[] files=folder.listFiles((dir,name)->name.toLowerCase(Locale.ROOT).endsWith(".mp4"));if(files==null||files.length==0||files[0].length()==0)throw new IOException("MP4 dosyası oluşturulamadı.");
             File f=files[0];store(f);
             runOnUiThread(()->{percent.setText("100%");status.setText("Tamamlandı");detail.setVisibility(View.GONE);});
-        }catch(Exception e){runOnUiThread(()->{percent.setText("0%");status.setText("Hata");detail.setVisibility(View.VISIBLE);String msg=e.getMessage();detail.setText(msg==null?e.getClass().getSimpleName():msg.substring(0,Math.min(1500,msg.length())));});}
+        }catch(Exception e){runOnUiThread(()->{percent.setText("0%");status.setText("Hata");detail.setVisibility(View.VISIBLE);detail.setText(userError(e));});}
         finally{File[] contents=folder.listFiles();if(contents!=null)for(File f:contents)f.delete();folder.delete();runOnUiThread(()->{busy=false;download.setEnabled(true);quality.setEnabled(true);getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);});}
     }
     private Uri store(File f)throws IOException{

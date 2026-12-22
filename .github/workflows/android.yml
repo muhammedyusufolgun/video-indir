@@ -25,6 +25,13 @@ jobs:
           if [ ! -f "$SDK/platforms/android-35/android.jar" ] || [ ! -x "$SDK/build-tools/35.0.0/apksigner" ]; then
             "$SDK/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" "platforms;android-35" "build-tools;35.0.0"
           fi
+      - name: Package pinned yt-dlp 2026.12.12
+        run: |
+          mkdir -p app/src/main/assets
+          curl --fail --location --retry 3 --max-time 120 "https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.12/yt-dlp" --output app/src/main/assets/yt-dlp
+          echo "64dc23fcd1838b1c085d20b4e60c63add7d8847f93348f58f28dc91ddf9a07cf  app/src/main/assets/yt-dlp" | sha256sum -c -
+          python3 app/src/main/assets/yt-dlp --version
+          python3 ci/test_engine.py app/src/main/assets/yt-dlp
       - name: Build
         run: gradle :app:assembleDebug --stacktrace
       - name: Verify and name APK
@@ -32,6 +39,7 @@ jobs:
           mkdir -p dist
           cp app/build/outputs/apk/debug/app-debug.apk dist/Video-Indir.apk
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs dist/Video-Indir.apk
+          python3 -c 'import hashlib,zipfile; z=zipfile.ZipFile("dist/Video-Indir.apk"); assert hashlib.sha256(z.read("assets/yt-dlp")).hexdigest()=="64dc23fcd1838b1c085d20b4e60c63add7d8847f93348f58f28dc91ddf9a07cf"; print("Packaged engine SHA-256 verified")'
           sha256sum dist/Video-Indir.apk
       - uses: actions/upload-artifact@v4
         with:
@@ -42,4 +50,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "v1.1-${GITHUB_RUN_NUMBER}" dist/Video-Indir.apk --title "Video İndir v1.1 (test)" --notes "ARM64 debug APK; gerçek cihaz ve YouTube indirme testi gerektirir."
+          gh release create "v1.2-${GITHUB_RUN_NUMBER}" dist/Video-Indir.apk --title "Video İndir v1.2 (test)" --notes "ARM64 debug APK; gerçek cihaz ve YouTube indirme testi gerektirir."
