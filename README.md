@@ -1,4 +1,4 @@
-# Video İndir v1.3.1
+# Video İndir v1.3.2
 Android 10+ ARM64 için yerel yt-dlp + FFmpeg video indirme arayüzü. Termux ve harici indirme sunucusu gerekmez. Yalnızca indirme hakkınız bulunan içeriklerde ve platform kurallarına uygun kullanın. MP4 çıktı, 1080/720/480p kalite hedefleri ve ilerleme. YouTube, Shorts ve diğer yt-dlp tarafından desteklenen HTTPS video adresleri. Hedef kalite kaynakta yoksa uygun mevcut çözünürlük seçilir; DRM veya hizmet kısıtları olan içerikler indirilemeyebilir. Android MediaStore ile Download/Video-İndir klasörüne kaydeder.
 
 ## Derleme
@@ -12,3 +12,5 @@ APK, resmi yt-dlp 2026.12.12 platform bağımsız Python arşivini içerir (SHA-
 
 ## Güvenlik
 Sade arayüz yalnızca bağlantı, kalite ve indirme durumunu gösterir. Önceki CC0 örnekleri uygulama ekranından kaldırılmıştır; test bağlantıları CI kaynak listesinde tutulur. Bağlantıların başlangıcında HTTPS, port 443, alan adı ve DNS sonucu kontrolü uygulanır. Yerel/özel IP adresleri reddedilir; eklentiler/uzak bileşenler devre dışı bırakılır, MP4 kapsayıcı başlığı kontrol edilir. Bu önlemler yönlendirmelerin veya medya içeriğinin mutlak güvenliğini garanti etmez ve antivirüs taraması değildir. İndirilen dosyalar Video-İndir klasörüne kaydedilir.
+
+Başlığa veya Sil düğmesine dokunmak bağlantıyı, ilerlemeyi (%0) ve durum bilgisini (Hazır) sıfırlar; varsa devam eden işlemin iptalini talep eder. Daha önce kaydedilen videolar silinmez.

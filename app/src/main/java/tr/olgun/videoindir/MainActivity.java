@@ -31,13 +31,21 @@ import java.security.MessageDigest;
 
 public class MainActivity extends Activity {
     private final int BLUE=0xff0284c7, BG=0xfff8fafc, INK=0xff172b40, MUTED=0xff64748b, LINE=0xffdce3eb;
-    private static final String WIKIMEDIA_AGENT="VideoIndir/1.3.1 (https://github.com/muhammedyusufolgun/video-indir)";
+    private static final String WIKIMEDIA_AGENT="VideoIndir/1.3.2 (https://github.com/muhammedyusufolgun/video-indir)";
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private static final String[] LABELS={"1080p","720p","480p"};
     private static final String[] RES={"1080","720","480"};
     private EditText input; private Spinner quality; private Button download;
     private TextView status,percent,detail;
     private boolean busy=false;
+    private DownloadJob activeJob;
+    private static final class DownloadJob {
+        final String id=UUID.randomUUID().toString();
+        volatile boolean cancelled;
+        volatile Thread thread;
+        void cancel(){cancelled=true;Thread t=thread;if(t!=null)t.interrupt();}
+        void check()throws InterruptedException{if(cancelled||Thread.currentThread().isInterrupted())throw new InterruptedException("İndirme iptal edildi.");}
+    }
     private static final String ENGINE_SHA="64dc23fcd1838b1c085d20b4e60c63add7d8847f93348f58f28dc91ddf9a07cf";
     // The packaged, verified engine replaces the old cached copy before library initialization.
     private String sha256(File file)throws Exception{
@@ -97,6 +105,8 @@ public class MainActivity extends Activity {
         headerBg.setColor(Color.BLACK);
         headerBg.setCornerRadius(dp(22));
         header.setBackground(headerBg);
+        header.setContentDescription("Video İndir — ekranı sıfırla");
+        header.setOnClickListener(v->resetScreen());
         root.addView(header,new LinearLayout.LayoutParams(-1,dp(54)));
 
         LinearLayout p=panel(root);
@@ -118,7 +128,7 @@ public class MainActivity extends Activity {
         clearLp.leftMargin=dp(6);
         urlRow.addView(clear,clearLp);
         add(p,urlRow,7);
-        clear.setOnClickListener(v->{input.setText("");input.setError(null);input.requestFocus();});
+        clear.setOnClickListener(v->resetScreen());
 
         add(p,txt("Görüntü kalitesi",13,INK,true),15);
         quality=new Spinner(this);
@@ -157,21 +167,39 @@ public class MainActivity extends Activity {
     }
     @Override protected void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);acceptShare(i);}
     private void acceptShare(Intent i){if(i!=null&&Intent.ACTION_SEND.equals(i.getAction())&&i.getStringExtra(Intent.EXTRA_TEXT)!=null)input.setText(i.getStringExtra(Intent.EXTRA_TEXT));}
+    private void resetScreen(){
+        if(activeJob!=null)activeJob.cancel();
+        input.setText("");
+        input.setError(null);
+        percent.setText("0%");
+        status.setText("Hazır");
+        detail.setText("");
+        detail.setVisibility(View.GONE);
+        if(!busy){download.setEnabled(true);quality.setEnabled(true);}
+    }
+    private boolean isCurrent(DownloadJob job){
+        return activeJob==job&&!job.cancelled&&!isFinishing()&&!isDestroyed();
+    }
     private void start(){
         if(busy)return;String url=PublicVideoUrl.normalize(input.getText().toString());
         if(url==null){input.setError("Geçerli bir herkese açık HTTPS video bağlantısı girin.");return;}
-        String res=RES[quality.getSelectedItemPosition()];busy=true;download.setEnabled(false);quality.setEnabled(false);
+        String res=RES[quality.getSelectedItemPosition()];DownloadJob job=new DownloadJob();activeJob=job;busy=true;download.setEnabled(false);quality.setEnabled(false);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         percent.setText("0%");status.setText("Hazırlanıyor");detail.setText("");detail.setVisibility(View.GONE);
-        worker.execute(()->runDownload(url,res));
+        worker.execute(()->runDownload(job,url,res));
     }
-    private void runDownload(String url,String res){
-        File folder=new File(getCacheDir(),"video-"+UUID.randomUUID());String id=UUID.randomUUID().toString();
+    private void runDownload(DownloadJob job,String url,String res){
+        job.thread=Thread.currentThread();
+        File folder=new File(getCacheDir(),"video-"+job.id);
         try{
+            job.check();
             PublicVideoUrl.verifyPublicHost(url);
+            job.check();
             if(!folder.mkdirs())throw new IOException("Geçici klasör oluşturulamadı.");
             installEngine();
+            job.check();
             YoutubeDL.getInstance().init(getApplicationContext());FFmpeg.getInstance().init(getApplicationContext());
+            job.check();
             YoutubeDLRequest req=new YoutubeDLRequest(url);
             req.addOption("--ignore-config");req.addOption("--no-plugin-dirs");req.addOption("--no-remote-components");req.addOption("--no-playlist");req.addOption("--playlist-end","1");req.addOption("--newline");req.addOption("--no-colors");
             if("upload.wikimedia.org".equalsIgnoreCase(new URI(url).getHost())) req.addOption("--user-agent",WIKIMEDIA_AGENT);
@@ -179,23 +207,36 @@ public class MainActivity extends Activity {
             req.addOption("-f","bv*+ba/b");req.addOption("-S", "res:"+res+",vcodec:h264,acodec:aac");
             req.addOption("--merge-output-format","mp4");req.addOption("--recode-video","mp4");
             req.addOption("-o",new File(folder,"%(title)s [%(id)s].%(ext)s").getAbsolutePath());
-            YoutubeDL.getInstance().execute(req,id,(progress,eta,line)->{
-                runOnUiThread(()->{if(isFinishing()||isDestroyed())return;
+            job.check();
+            YoutubeDL.getInstance().execute(req,job.id,(progress,eta,line)->{
+                runOnUiThread(()->{if(!isCurrent(job))return;
                     if(progress!=null&&progress>=0&&progress<=100){percent.setText(String.format(Locale.US,"%d%%",Math.min(99,Math.round(progress))));}
                     boolean merging=line!=null&&(line.contains("[Merger]")||line.contains("[VideoConvertor]")||line.contains("[Fixup"));
                     status.setText(merging?"Birleştiriliyor":"İndiriliyor");
                 });return Unit.INSTANCE;
             });
+            job.check();
             File[] files=folder.listFiles((dir,name)->name.toLowerCase(Locale.ROOT).endsWith(".mp4"));if(files==null||files.length==0||files[0].length()==0)throw new IOException("MP4 dosyası oluşturulamadı.");
-            File f=files[0];if(!PublicVideoUrl.hasMp4Header(f))throw new IOException("Video dosyasının MP4 başlığı geçersiz; kayıt yapılmadı.");store(f);
-            runOnUiThread(()->{percent.setText("100%");status.setText("Tamamlandı");detail.setVisibility(View.GONE);});
-        }catch(Exception e){runOnUiThread(()->{percent.setText("0%");status.setText("Hata");detail.setVisibility(View.VISIBLE);detail.setText(userError(e));});}
-        finally{File[] contents=folder.listFiles();if(contents!=null)for(File f:contents)f.delete();folder.delete();runOnUiThread(()->{busy=false;download.setEnabled(true);quality.setEnabled(true);getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);});}
+            File f=files[0];if(!PublicVideoUrl.hasMp4Header(f))throw new IOException("Video dosyasının MP4 başlığı geçersiz; kayıt yapılmadı.");store(f,job);
+            runOnUiThread(()->{if(!isCurrent(job))return;percent.setText("100%");status.setText("Tamamlandı");detail.setVisibility(View.GONE);});
+        }catch(Exception e){runOnUiThread(()->{if(!isCurrent(job))return;percent.setText("0%");status.setText("Hata");detail.setVisibility(View.VISIBLE);detail.setText(userError(e));});}
+        finally{
+            job.thread=null;
+            Thread.interrupted();
+            File[] contents=folder.listFiles();if(contents!=null)for(File f:contents)f.delete();folder.delete();
+            runOnUiThread(()->{
+                if(activeJob!=job)return;
+                activeJob=null;busy=false;
+                download.setEnabled(true);quality.setEnabled(true);
+                getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            });
+        }
     }
-    private Uri store(File f)throws IOException{
+    private Uri store(File f,DownloadJob job)throws IOException{
+        if(job.cancelled)throw new IOException("İndirme iptal edildi.");
         ContentValues values=new ContentValues();values.put(MediaStore.Downloads.DISPLAY_NAME,f.getName());values.put(MediaStore.Downloads.MIME_TYPE,"video/mp4");values.put(MediaStore.Downloads.RELATIVE_PATH,Environment.DIRECTORY_DOWNLOADS+"/Video-İndir");values.put(MediaStore.Downloads.IS_PENDING,1);
         Uri uri=getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI,values);if(uri==null)throw new IOException("Depolama kaydı oluşturulamadı.");
-        try{try(InputStream is=new FileInputStream(f);OutputStream out=getContentResolver().openOutputStream(uri)){if(out==null)throw new IOException("Kayıt açılamadı");byte[] buf=new byte[65536];int n;while((n=is.read(buf))!=-1)out.write(buf,0,n);}values.clear();values.put(MediaStore.Downloads.IS_PENDING,0);if(getContentResolver().update(uri,values,null,null)==0)throw new IOException("Kayıt tamamlanamadı");return uri;}
+        try{try(InputStream is=new FileInputStream(f);OutputStream out=getContentResolver().openOutputStream(uri)){if(out==null)throw new IOException("Kayıt açılamadı");byte[] buf=new byte[65536];int n;while((n=is.read(buf))!=-1){if(job.cancelled)throw new IOException("İndirme iptal edildi.");out.write(buf,0,n);}}if(job.cancelled)throw new IOException("İndirme iptal edildi.");values.clear();values.put(MediaStore.Downloads.IS_PENDING,0);if(getContentResolver().update(uri,values,null,null)==0)throw new IOException("Kayıt tamamlanamadı");return uri;}
         catch(IOException|RuntimeException e){getContentResolver().delete(uri,null,null);throw e;}
     }
 }
